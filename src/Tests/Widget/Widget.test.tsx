@@ -35,7 +35,8 @@ describe("Widget", () => {
 
         await delay(1);
 
-
+        const icon = screen.getByRole("img", {name: "Widget not configured"});
+        expect(icon.querySelector(".ms-Icon--Settings")).not.toBeNull();
     })
 
     test('Widget - Render with filled configuration', async() => {
