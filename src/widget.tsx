@@ -269,6 +269,7 @@ export class Widget extends React.Component<IProps, WidgetState> implements ICon
         {
             return (<div>
                 <ZeroData imageAltText={"Widget not configured"}
+                          iconProps={{ iconName: "Settings", ariaLabel: "Widget not configured" }}
                           primaryText={"The widget must be configured"}
                           secondaryText={
                     <span>
