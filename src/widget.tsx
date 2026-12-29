@@ -45,6 +45,10 @@ export class Widget extends React.Component<IProps, WidgetState> implements ICon
     private tagDropdownMultiSelection = new DropdownMultiSelection();
     private tagItems : IListBoxItem[] = [];
 
+    // The dropdown is disabled until its items are loaded: a list that is opened before that does
+    // not adapt its position to the items, which are then cut off
+    private tagsLoaded = false;
+
     // Incremented by every (re)load, so that a slow older load cannot overwrite a newer one
     private latestRequest = 0;
 
@@ -220,6 +224,7 @@ export class Widget extends React.Component<IProps, WidgetState> implements ICon
 
         console.info(`Starting to populate the tag dropdown. ${tags.length} tags to add`);
         this.tagItems = tagsToItems(tags, selectedTag);
+        this.tagsLoaded = true;
 
         restoreSelection(this.tagDropdownMultiSelection, this.tagItems, selectedTag);
         this.setState({ selectedTag });
@@ -320,6 +325,7 @@ export class Widget extends React.Component<IProps, WidgetState> implements ICon
                                       }
                                   ]}
                                   noItemsText={"No tag was found"}
+                                  disabled={!this.tagsLoaded}
                                   placeholder={this.state?.selectedTag === "" ? "Select a tag" : this.state?.selectedTag ?? "all"}
                                   onSelect={this.onTagDropdownChange}
                                   selection={this.tagDropdownMultiSelection}

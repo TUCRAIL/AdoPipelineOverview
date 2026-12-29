@@ -268,6 +268,24 @@ describe("Widget", () => {
             expect(widget.state.selectedTag).toEqual("tag1");
         });
 
+        test("Widget - The tag dropdown is disabled until the tags are loaded", async () => {
+            let finishTags: (tags: string[]) => void = () => {};
+            mockGetTags.mockReturnValueOnce(new Promise(resolve => finishTags = resolve));
+            const {container} = render(<Widget></Widget>);
+            await delay(1);
+            const widget = spyWidgetCallBackAccessor as unknown as Widget;
+            mockGetProject.mockReturnValue({ id: "buildClient", name: "buildClient" });
+            await widget.preload(configurationWithTag("all"));
+            const loading = widget.load(configurationWithTag("all"));
+            const tagInput = () => container.querySelector(".widget-tag-dropdown input") as HTMLInputElement;
+            await waitFor(() => expect(tagInput()).not.toBeNull());
+            expect(tagInput().disabled).toEqual(true);
+
+            finishTags(["tag1"]);
+            await loading;
+            expect(tagInput().disabled).toEqual(false);
+        });
+
         test("Widget - A tag created after the first load is available after a reload", async () => {
             mockGetTags.mockReturnValue([]);
             const {widget, tagInput} = await loadWidget(configurationWithTag("all"));

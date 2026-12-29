@@ -24,9 +24,27 @@ describe("Utils", () => {
         [undefined, ["a", "b"]],
         ["a", ["a", "b"]],
         ["deleted", ["a", "b", "deleted"]],
-        ["b, deleted", ["a", "b", "deleted"]]
+        ["b,deleted", ["a", "b", "deleted"]],
+        ["deleted ", ["a", "b", "deleted "]]
     ])("tagsToItems - Includes the missing tags of '%s'", (selectedTag, expected) => {
         expect(tagsToItems(["b", "a"], selectedTag).map(item => item.id)).toEqual(expected);
+    });
+
+    test.each(["release ", "release"])("Tags ending with a space are neither duplicated nor renamed when '%s' is saved", (saved) => {
+        const tagItems = tagsToItems(["prd", "release "], saved);
+        const selection = new DropdownMultiSelection();
+        restoreSelection(selection, tagItems, saved);
+
+        expect(tagItems.map(item => item.id)).toEqual(["prd", "release "]);
+        expect(getSelectionString(selection, tagItems)).toEqual("release ");
+    });
+
+    test("restoreSelection - Prefers the exact name when tags only differ by a space", () => {
+        const tagItems = tagsToItems(["release", "release "], "release ");
+        const selection = new DropdownMultiSelection();
+        restoreSelection(selection, tagItems, "release ");
+
+        expect(getSelectionString(selection, tagItems)).toEqual("release ");
     });
 
     describe("getSelectionString", () => {

@@ -29,6 +29,13 @@ You can configure the following properties of your widget:
 
 ## Release notes
 
+### 2.2.0.1
+
+Fixed:
+- The lists of branches and tags could be cut off, which hid their last items and the `Clear` button
+- Long branch and tag names are now displayed completely in the lists
+- Tags starting or ending with a space were displayed twice
+
 ### 2.2.0.0
 
 New:

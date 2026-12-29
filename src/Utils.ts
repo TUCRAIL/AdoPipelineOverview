@@ -41,8 +41,10 @@ export function stringsToItems(strings: string[], textTransformer?: (s: string) 
  * @param selectedTag Comma-separated selection string (e.g., "all", "tag1,tag2")
  */
 export function tagsToItems(tags: string[], selectedTag: string | undefined): IListBoxItem[] {
-    const selectedTags = getTagsToFetch(selectedTag).map(tag => tag?.trim()).filter((tag): tag is string => !!tag);
-    return stringsToItems(Array.from(new Set([...tags, ...selectedTags])));
+    // Tag names are kept as they are: Azure DevOps allows them to start or end with spaces
+    const missingTags = getTagsToFetch(selectedTag)
+        .filter((selected): selected is string => !!selected && !tags.some(tag => tag.trim() === selected.trim()));
+    return stringsToItems([...tags, ...missingTags]);
 }
 
 /**
@@ -66,13 +68,14 @@ export function restoreSelection(selection: DropdownMultiSelection, items: IList
         }
         return true;
     }
-    const selectedIds = selectionString.split(",").map(s => {
-        const trimmed = s.trim();
-        return options?.idTransformer ? options.idTransformer(trimmed) : trimmed;
-    });
     let foundAny = false;
-    for (const id of selectedIds) {
-        const index = items.findIndex((item) => item.id === id);
+    for (const selectedId of selectionString.split(",")) {
+        let index = items.findIndex((item) => item.id === selectedId);
+        if (index === -1) {
+            const trimmed = selectedId.trim();
+            const id = options?.idTransformer ? options.idTransformer(trimmed) : trimmed;
+            index = items.findIndex((item) => item.id.trim() === id);
+        }
         if (index !== -1) {
             foundAny = true;
             selection.select(index, undefined, true, true);

@@ -394,6 +394,9 @@ describe("Configuration", () => {
 
         await widget.load(args, widgetContext);
 
+        // The dropdown is disabled until the tags are loaded
+        await delay(20);
+
         const tagDropdownContainer = screen.getByRole("tag-dropdown");
 
 
@@ -728,6 +731,31 @@ describe("Configuration", () => {
 
             const card = (await screen.findByText(/At least one branch must be selected/));
             expect(card.textContent).toContain("between 1 and 50");
+        });
+
+        test("Configuration - The dropdowns are disabled until their items are loaded", async () => {
+            const tagInput = () => screen.getByRole("tag-dropdown").getElementsByTagName("input")[0];
+            let finishBranches: (branches: object[]) => void = () => {};
+            let finishTags: (tags: string[]) => void = () => {};
+            mockGetTags.mockReturnValueOnce(new Promise(resolve => finishTags = resolve));
+            const branches = new Promise<object[]>(resolve => finishBranches = resolve);
+            const configuration = filledWidgetConfiguration.clone();
+            mockGetDefinitions.mockReturnValue([createDefinition(1, "definitionName")]);
+            mockGetBranches.mockReturnValueOnce(branches);
+
+            render(<ConfigurationWidget></ConfigurationWidget>);
+            await delay(1);
+            const widget = spyWidgetCallBackAccessor as unknown as ConfigurationWidget;
+            await widget.load(getWidgetSettings(configuration), new IWidgetConfigurationContext());
+            await delay(20);
+            expect([branchInput().disabled, tagInput().disabled]).toEqual([true, true]);
+
+            finishBranches([createBranchStat("master")]);
+            await waitFor(() => expect(branchInput().disabled).toEqual(false));
+            expect(tagInput().disabled).toEqual(true);
+
+            finishTags(["tag1"]);
+            await waitFor(() => expect(tagInput().disabled).toEqual(false));
         });
 
         test("Configuration - Reloading does not duplicate the build definitions", async () => {

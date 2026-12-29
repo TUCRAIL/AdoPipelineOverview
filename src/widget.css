@@ -283,3 +283,26 @@ a {
 .dark-widget .widget.clickable > a:focus {
     border-color: #FFFFFF;
 }
+
+/* The list of a dropdown has a fixed maximum height, which hides its last items and its actions when
+   there is less space. Shrink the list instead. */
+.bolt-dropdown > .bolt-dropdown-container {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.bolt-dropdown > .bolt-dropdown-container > * {
+    flex-shrink: 0;
+}
+
+.bolt-dropdown > .bolt-dropdown-container > .bolt-dropdown-list-box-container {
+    flex: 0 1 auto;
+    min-height: 33px;
+}
+
+/* Show long names completely, they often only differ at the end */
+.bolt-dropdown .bolt-list-box-cell-container .text-ellipsis {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}

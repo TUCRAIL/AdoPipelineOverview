@@ -3,7 +3,8 @@ import {ObservableValue} from "azure-devops-ui/Core/Observable";
 import {Observer} from "azure-devops-ui/Observer";
 import {MessageCard, MessageCardSeverity} from "azure-devops-ui/MessageCard";
 import {ISelectionRange} from "azure-devops-ui/Utilities/Selection";
-import {Dropdown} from "azure-devops-ui/Dropdown";
+import {Location} from "azure-devops-ui/Utilities/Position";
+import {Dropdown, DropdownCallout, IDropdownCalloutProps} from "azure-devops-ui/Dropdown";
 import {Button} from "azure-devops-ui/Button";
 import { Toggle } from "azure-devops-ui/Toggle";
 import {
@@ -35,6 +36,21 @@ import {ConfigurationWidgetState, IProps, WidgetConfigurationSettings} from "./S
 import {showRootComponent} from "./Common";
 import {startsWith} from "azure-devops-ui/Core/Util/String";
 
+/**
+ * Width of the list of tags: the whole pane except what is left of the dropdown and a margin on the
+ * right. The dropdown cuts off a list that does not fit in the pane.
+ */
+const getTagListWidth = () => document.documentElement.clientWidth - 70;
+
+/**
+ * Aligns the list with the left of its dropdown. By default it is aligned with the right, which only
+ * leaves the space on the left of a narrow dropdown.
+ */
+const renderLeftAlignedCallout = (props: IDropdownCalloutProps) =>
+    <DropdownCallout {...props}
+                     anchorOrigin={{horizontal: Location.start, vertical: Location.end}}
+                     dropdownOrigin={{horizontal: Location.start, vertical: Location.start}}/>;
+
 export class ConfigurationWidget extends React.Component<IProps, ConfigurationWidgetState> implements IWidgetConfiguration{
     //#region fields
 
@@ -53,6 +69,11 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
     private branchItems : IListBoxItem[] = [];
 
     private tagItems : IListBoxItem[] = [];
+
+    // The dropdowns are disabled until their items are loaded: a list that is opened before that
+    // does not adapt its position to the items, which are then cut off
+    private branchesLoaded = false;
+    private tagsLoaded = false;
 
     //#endregion
 
@@ -167,6 +188,7 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
      */
     private async fillBranchesDropDown(definitionRepositoryId: string, buildBranch: string) {
         this.branchItems = [];
+        this.branchesLoaded = false;
         this.branchDropdownMultiSelection.clear();
         this.branchDropdownMultiSelection.clearUnselectable();
         const codeClient = getClient<GitRestClient>(GitRestClient);
@@ -181,6 +203,7 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
         console.info(`Starting to populate the branch dropdown. ${branchesArray.length} branches to add`);
 
         this.branchItems = stringsToItems(branchesArray, b => b.replace("refs/heads/", ""));
+        this.branchesLoaded = true;
 
         this.restoreBranchSelection(buildBranch);
 
@@ -218,10 +241,11 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
 
         console.info(`Starting to populate the tag dropdown. ${tags.length} tags to add`);
         this.tagItems = tagsToItems(tags, this.state.selectedTag);
+        this.tagsLoaded = true;
 
         restoreSelection(this.tagDropdownMultiSelection, this.tagItems, this.state.selectedTag);
-        // Renders the new items
-        this.setState({ selectedTag: this.state.selectedTag });
+        // Uses the exact names of the items, which can contain spaces that were not saved
+        this.setState({ selectedTag: getSelectionString(this.tagDropdownMultiSelection, this.tagItems) });
     }
 
     /**
@@ -543,7 +567,7 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
                                   this.state.selectedBranches === "all" ? "All branches" :
                                   this.state.selectedBranches.split(",").map(b => b.replace("refs/heads/", "")).join(", ")}
                               onSelect={this.onBranchDropdownChange}
-                              disabled={this.state.isBranchDropdownDisabled}
+                              disabled={this.state.isBranchDropdownDisabled || !this.branchesLoaded}
                               getUnselectableRanges={this.getUnselectableBranchRanges}
                               selection={this.branchDropdownMultiSelection}/>
 
@@ -561,8 +585,10 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
                 <div id={"tags"} className="flex-row" style={{margin: "8px", alignItems: "center"}}>
                     <label>Tags: </label>
                     <Dropdown role={"tag-dropdown"}
-                                items={this.tagItems}
-                              width={320}
+                              items={this.tagItems}
+                              disabled={!this.tagsLoaded}
+                              minCalloutWidth={getTagListWidth()}
+                              renderCallout={renderLeftAlignedCallout}
                               className={"dropdown-element"}
                               actions={[
                                   {
@@ -576,7 +602,8 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
                                   }
                               ]}
                               noItemsText={"No tag was found"}
-                              placeholder={this.state?.selectedTag === "" ? "Select a tag" : this.state?.selectedTag ?? "all"}                              onSelect={this.onTagDropdownChange}
+                              placeholder={this.state?.selectedTag === "" ? "Select a tag" : this.state?.selectedTag ?? "all"}
+                              onSelect={this.onTagDropdownChange}
                               selection={this.tagDropdownMultiSelection}
                               />
 
