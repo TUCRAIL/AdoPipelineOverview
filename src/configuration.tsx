@@ -1,5 +1,8 @@
 import * as SDK from "azure-devops-extension-sdk";
 import {ObservableValue} from "azure-devops-ui/Core/Observable";
+import {Observer} from "azure-devops-ui/Observer";
+import {MessageCard, MessageCardSeverity} from "azure-devops-ui/MessageCard";
+import {ISelectionRange} from "azure-devops-ui/Utilities/Selection";
 import {Dropdown} from "azure-devops-ui/Dropdown";
 import {Button} from "azure-devops-ui/Button";
 import { Toggle } from "azure-devops-ui/Toggle";
@@ -27,7 +30,7 @@ import {CommonServiceIds, IProjectPageService, getClient} from "@tucrail/azure-d
 import {TextField} from "azure-devops-ui/TextField";
 import {Checkbox} from "azure-devops-ui/Checkbox";
 import {DropdownMultiSelection} from "azure-devops-ui/Utilities/DropdownSelection";
-import {exportToJsonFile, getSelectionString, restoreSelection, stringsToItems} from "./Utils";
+import {exportToJsonFile, getSelectionString, restoreSelection, stringsToItems, tagsToItems} from "./Utils";
 import {ConfigurationWidgetState, IProps, WidgetConfigurationSettings} from "./State";
 import {showRootComponent} from "./Common";
 import {startsWith} from "azure-devops-ui/Core/Util/String";
@@ -38,6 +41,8 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
     private projectId = "";
     private buildDefinitionItems : IListBoxItem[] = [];
     private selectedBuildDefinition = new ObservableValue<string>("");
+    // Reason of the last failed save, because WidgetConfigurationSave.Invalid() cannot carry a message
+    private validationError = new ObservableValue<string>("");
     private tagDropdownMultiSelection = new DropdownMultiSelection();
     private branchDropdownMultiSelection = new DropdownMultiSelection();
 
@@ -82,7 +87,7 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
     }
 
     async onSave(): Promise<SaveStatus> {
-        const result = await this.validateConfiguration();
+        const result = await this.validateConfiguration(true);
         if (result.isValid && (result as any).customSettings) {
             this.workingConfigurationData = (result as any).customSettings.data;
             this.persistedConfigurationData = (result as any).customSettings.data;
@@ -212,17 +217,11 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
         const tags = await buildClient.getTags(this.projectId);
 
         console.info(`Starting to populate the tag dropdown. ${tags.length} tags to add`);
-        this.tagItems = stringsToItems(tags);
+        this.tagItems = tagsToItems(tags, this.state.selectedTag);
 
-        if (!restoreSelection(this.tagDropdownMultiSelection, this.tagItems, this.state.selectedTag)) {
-            this.setState({
-                selectedTag: "all"
-            });
-        } else {
-            this.setState({
-                selectedTag: this.state.selectedTag
-            });
-        }
+        restoreSelection(this.tagDropdownMultiSelection, this.tagItems, this.state.selectedTag);
+        // Renders the new items
+        this.setState({ selectedTag: this.state.selectedTag });
     }
 
     /**
@@ -239,7 +238,8 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
         const buildDefinitions = await buildClient.getDefinitions(project!.id, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
             undefined, undefined, undefined, undefined, true, undefined, undefined);
 
-
+        // Emptied in place because the dropdown keeps a reference to this array
+        this.buildDefinitionItems.length = 0;
         await Promise.all(buildDefinitions.map(async (definition) => {
             this.buildDefinitionItems.push({
                 id: definition.id.toString(),
@@ -261,10 +261,18 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
 
     /**
      * Validates the configuration of the widget
+     * @param showErrors Shows the errors to the user. Only for saves: this method also runs on every
+     * state change, when the user may not have finished filling in the configuration
      * @private
      */
-    private async validateConfiguration() : Promise<SaveStatus>
+    private async validateConfiguration(showErrors: boolean = false) : Promise<SaveStatus>
     {
+        const updateValidationError = (message: string) => {
+            // Errors that are already visible are kept up to date while the user fixes them
+            if (showErrors || this.validationError.value !== "") {
+                this.validationError.value = message;
+            }
+        };
         try {
             const configuration = this.prepareConfiguration();
             const errorMessage = this.getValidationError(configuration);
@@ -273,6 +281,7 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
             {
                 console.error("Invalid configuration: \n" +
                     errorMessage);
+                updateValidationError(errorMessage.trim());
                 return WidgetConfigurationSave.Invalid();
             }
             else {
@@ -280,6 +289,7 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
                     data: JSON.stringify(configuration)
                 };
                 console.info("Configuration is valid");
+                updateValidationError("");
                 this.workingConfigurationData = customSettings.data;
                 await this.widgetConfigurationContext?.notify(ConfigurationEvent.ConfigurationChange,
                     ConfigurationEvent.Args(customSettings));
@@ -288,6 +298,7 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
         }
         catch (e) {
             console.error(e);
+            updateValidationError("An unexpected error occurred while validating the configuration.");
             return WidgetConfigurationSave.Invalid();
         }
     }
@@ -392,10 +403,23 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
      * @param _selectedDropdown
      */
     private onBranchDropdownChange = (_event: React.SyntheticEvent<HTMLElement>, _selectedDropdown: IListBoxItem) => {
+        // Keyboard activation raises this event even for unselectable items
+        if (this.state.selectedBranches === "all") {
+            return;
+        }
         this.setState({
             selectedBranches: getSelectionString(this.branchDropdownMultiSelection, this.branchItems, "none")
         });
     };
+
+    /**
+     * Makes every branch unselectable while "all" is selected. The dropdown calls this each time it
+     * opens and discards the ranges set through addUnselectable.
+     */
+    private getUnselectableBranchRanges = (items: IListBoxItem[]): ISelectionRange[] =>
+        this.state.selectedBranches === "all" && items.length > 0
+            ? [{ beginIndex: 0, endIndex: items.length - 1 }]
+            : [];
 
     private onClearBranchDropdownSelectionClicked() {
         this.branchDropdownMultiSelection.clear();
@@ -464,6 +488,15 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
     public render() {
         return this.state && (
             <div className={"widget-configuration"}>
+                <Observer validationError={this.validationError}>
+                    {(props: { validationError: string }) =>
+                        props.validationError !== "" ? (
+                            <MessageCard className={"validation-error"} severity={MessageCardSeverity.Error}>
+                                {props.validationError}
+                            </MessageCard>
+                        ) : null
+                    }
+                </Observer>
                 <div id={"build_definition"} className="flex-row" style={{margin: "8px", alignItems: "center"}}>
                     <label>Build Definition: </label>
                     <Dropdown items={this.buildDefinitionItems}
@@ -511,6 +544,7 @@ export class ConfigurationWidget extends React.Component<IProps, ConfigurationWi
                                   this.state.selectedBranches.split(",").map(b => b.replace("refs/heads/", "")).join(", ")}
                               onSelect={this.onBranchDropdownChange}
                               disabled={this.state.isBranchDropdownDisabled}
+                              getUnselectableRanges={this.getUnselectableBranchRanges}
                               selection={this.branchDropdownMultiSelection}/>
 
                 </div>

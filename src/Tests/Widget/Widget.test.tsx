@@ -1,10 +1,10 @@
-import {fireEvent, render, screen} from "@testing-library/react";
+import {fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {Widget} from "../../widget";
 import React from "react";
 import {WidgetSettings} from "@tucrail/azure-devops-extension-api/Dashboard";
 import {mockGetProject, spyWidgetCallBackAccessor} from "../../__mocks__/azure-devops-extension-sdk";
 import {
-    filledWidgetConfiguration, getWidgetSettings, resetMocks
+    filledWidgetConfiguration, delay, getWidgetSettings, resetMocks
 } from "../../__mocks__/Common";
 import {BuildResult, createBuild, mockGetBuilds, mockGetTags} from "../../__mocks__/@tucrail/azure-devops-extension-api/Build";
 import {WidgetConfigurationSettings} from "../../State";
@@ -103,7 +103,7 @@ describe("Widget", () => {
         )
 
         await delay(1);
-        let configuration = filledWidgetConfiguration;
+        let configuration = filledWidgetConfiguration.clone();
         configuration.defaultTag = "tag1";
         configuration.matchAnyTag = matchAnyTag;
         const args = getWidgetSettings(configuration);
@@ -216,11 +216,96 @@ describe("Widget", () => {
         // One getBuilds call is expected per branch in the configuration
         expect(mockGetBuilds.mock.calls.length - callsBefore).toEqual(expectedCallCount);
     });
+
+    describe("Reload", () => {
+        const configurationWithTag = (tag: string, matchAnyTag: boolean = false) =>
+            getWidgetSettings(new WidgetConfigurationSettings(1, "all", "definitionName", 5, tag, true, matchAnyTag));
+
+        async function loadWidget(settings: WidgetSettings) {
+            mockGetProject.mockReturnValue({ id: "buildClient", name: "buildClient" });
+            const {container} = render(<Widget></Widget>);
+            await delay(1);
+            const widget = spyWidgetCallBackAccessor as unknown as Widget;
+            await widget.preload(settings);
+            await widget.load(settings);
+            return {
+                widget,
+                tagInput: () => container.querySelector(".widget-tag-dropdown input") as HTMLInputElement,
+                buildRows: () => container.querySelectorAll("#build-container table > tbody > tr")
+            };
+        }
+
+        test.each([
+            ["tag1", "tag2", "tag2"],
+            ["tag1", "tag1,tag2", "tag1 (+1)"],
+            ["tag1,tag2", "tag2", "tag2"],
+            ["tag1", "all", "all"],
+            ["all", "tag1", "tag1"],
+            ["tag1", "deleted", "deleted"],
+            ["tag1", "deleted,tag2", "deleted (+1)"]
+        ])("Widget - Changing the configured tags from '%s' to '%s' shows '%s' in the dropdown", async (before, after, expected) => {
+            mockGetTags.mockReturnValue(["tag1", "tag2"]);
+            const {widget, tagInput} = await loadWidget(configurationWithTag(before));
+
+            await widget.reload(configurationWithTag(after));
+
+            expect(tagInput().value).toEqual(expected);
+        });
+
+        test("Widget - A deleted tag stays in the filter until the user removes it", async () => {
+            mockGetTags.mockReturnValue(["tag1"]);
+            mockGetBuilds.mockClear();
+            const {widget, tagInput} = await loadWidget(configurationWithTag("deleted"));
+            const lastRequestedTags = () => mockGetBuilds.mock.calls[mockGetBuilds.mock.calls.length - 1][0].tagFilters;
+            expect(lastRequestedTags()).toEqual(["deleted"]);
+
+            fireEvent.click(tagInput());
+            fireEvent.click(await screen.findByText("tag1"));
+            await waitFor(() => expect(lastRequestedTags()).toEqual(["deleted", "tag1"]));
+
+            fireEvent.click(screen.getByText("deleted"));
+            await waitFor(() => expect(lastRequestedTags()).toEqual(["tag1"]));
+            expect(widget.state.selectedTag).toEqual("tag1");
+        });
+
+        test("Widget - A tag created after the first load is available after a reload", async () => {
+            mockGetTags.mockReturnValue([]);
+            const {widget, tagInput} = await loadWidget(configurationWithTag("all"));
+
+            mockGetTags.mockReturnValue(["new-tag"]);
+            await widget.reload(configurationWithTag("all"));
+            fireEvent.click(tagInput());
+
+            expect(await screen.findByText("new-tag")).not.toBeNull();
+        });
+
+        test("Widget - A slow older reload does not overwrite a newer one", async () => {
+            mockGetTags.mockReturnValue(["tag1", "tag2"]);
+            const {widget, tagInput, buildRows} = await loadWidget(configurationWithTag("all"));
+
+            let finishOlderRequest: (builds: object[]) => void = () => {};
+            mockGetBuilds.mockReturnValueOnce(new Promise(resolve => finishOlderRequest = resolve));
+            const olderReload = widget.reload(configurationWithTag("tag1"));
+            await widget.reload(configurationWithTag("tag2"));
+            finishOlderRequest([createBuild(BuildResult.Succeeded, 1)]);
+            await olderReload;
+
+            expect(tagInput().value).toEqual("tag2");
+            expect(buildRows().length).toEqual(0);
+        });
+
+        test("Widget - A build matching several tags is shown once, newest build first", async () => {
+            mockGetTags.mockReturnValue(["tag1", "tag2"]);
+            // The API returns new objects on each call
+            mockGetBuilds.mockImplementation(() => [
+                createBuild(BuildResult.Succeeded, 1),
+                createBuild(BuildResult.Succeeded, 2)
+            ]);
+
+            const {buildRows} = await loadWidget(configurationWithTag("tag1,tag2", true));
+
+            expect(buildRows().length).toEqual(2);
+            expect(buildRows()[0].textContent).toContain("2");
+        });
+    });
 })
-
-
-
-
-function delay(ms: number) {
-    return new Promise( resolve => setTimeout(resolve, ms) );
-}

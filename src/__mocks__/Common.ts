@@ -98,3 +98,7 @@ export function getWidgetSettings(customData?: object) : WidgetSettings {
         }
     }
 }
+
+export function delay(ms: number) {
+    return new Promise( resolve => setTimeout(resolve, ms) );
+}

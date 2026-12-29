@@ -1,4 +1,4 @@
-import {filledWidgetConfiguration, getWidgetSettings, resetMocks} from "../../__mocks__/Common";
+import {delay, filledWidgetConfiguration, getWidgetSettings, resetMocks} from "../../__mocks__/Common";
 import {fireEvent, getByDisplayValue, getByText, render, screen, waitFor} from "@testing-library/react";
 import {ConfigurationWidget} from "../../configuration";
 import React from "react";
@@ -611,8 +611,132 @@ describe("Configuration", () => {
 
     // it.each([])("Configuration - Test placeholder text for %s with expected result text '%s'",
     //     (element, placeholderText) => {});
-})
 
-function delay(ms: number) {
-    return new Promise( resolve => setTimeout(resolve, ms) );
-}
+    describe("User interactions", () => {
+        async function openConfiguration(buildBranch: string) {
+            const configuration = filledWidgetConfiguration.clone();
+            configuration.buildBranch = buildBranch;
+            mockGetDefinitions.mockReturnValue([createDefinition(1, "definitionName")]);
+            mockGetBranches.mockReturnValue([createBranchStat("master"), createBranchStat("develop")]);
+
+            render(<ConfigurationWidget></ConfigurationWidget>);
+            await delay(1);
+            const widget = spyWidgetCallBackAccessor as unknown as ConfigurationWidget;
+            await widget.load(getWidgetSettings(configuration), new IWidgetConfigurationContext());
+            await delay(20);
+            return widget;
+        }
+
+        const branchInput = () => screen.getByRole("branch-dropdown").getElementsByTagName("input")[0];
+
+        async function openBranches() {
+            fireEvent.click(branchInput());
+            await screen.findByText("Select all");
+        }
+
+        async function closeBranches() {
+            fireEvent.keyDown(screen.getByPlaceholderText("Search branches..."), {key: "Escape", keyCode: 27, which: 27});
+            await waitFor(() => expect(screen.queryByText("Select all")).toBeNull());
+        }
+
+        const clickBranch = async (name: string) => fireEvent.click(await screen.findByText(name));
+
+        test("Configuration - Branches stay unselectable under 'All branches' after reopening the dropdown", async () => {
+            const widget = await openConfiguration("refs/heads/master");
+            await openBranches();
+            fireEvent.click(screen.getByText("Select all"));
+            await closeBranches();
+            await openBranches();
+
+            await clickBranch("develop");
+
+            expect(widget.state.selectedBranches).toEqual("all");
+            expect(document.querySelectorAll("[role=option][aria-selected=true]").length).toEqual(0);
+            expect(branchInput().value).toEqual("All branches");
+        });
+
+        test("Configuration - Branches are unselectable when 'all' comes from the saved configuration", async () => {
+            const widget = await openConfiguration("all");
+            await openBranches();
+
+            await clickBranch("develop");
+
+            expect(widget.state.selectedBranches).toEqual("all");
+            expect(branchInput().value).toEqual("All branches");
+        });
+
+        test("Configuration - Branches stay unselectable under 'All branches' while searching", async () => {
+            const widget = await openConfiguration("all");
+            await openBranches();
+            fireEvent.change(screen.getByPlaceholderText("Search branches..."), {target: {value: "dev"}});
+            await waitFor(() => expect(screen.queryByText("master")).toBeNull());
+
+            await clickBranch("develop");
+
+            expect(widget.state.selectedBranches).toEqual("all");
+            expect(branchInput().value).toEqual("All branches");
+        });
+
+        test.each([false, true])("Configuration - Clear makes the branches selectable again (reopened first: %s)", async (reopen) => {
+            const widget = await openConfiguration("all");
+            await openBranches();
+            fireEvent.click(screen.getByText("Clear"));
+            expect(widget.state.selectedBranches).toEqual("none");
+            if (reopen) {
+                await closeBranches();
+                await openBranches();
+            }
+
+            await clickBranch("develop");
+
+            expect(widget.state.selectedBranches).toEqual("refs/heads/develop");
+        });
+
+        test("Configuration - Selecting a searched branch selects the right one", async () => {
+            const widget = await openConfiguration("none");
+            await openBranches();
+            fireEvent.change(screen.getByPlaceholderText("Search branches..."), {target: {value: "mas"}});
+            await waitFor(() => expect(screen.queryByText("develop")).toBeNull());
+
+            await clickBranch("master");
+
+            expect(widget.state.selectedBranches).toEqual("refs/heads/master");
+        });
+
+        test("Configuration - The validation message only appears on save and disappears once fixed", async () => {
+            const message = /At least one branch must be selected/;
+            const widget = await openConfiguration("refs/heads/master");
+            await openBranches();
+            fireEvent.click(screen.getByText("Clear"));
+            await delay(20);
+            // The user is still filling in the configuration
+            expect(screen.queryByText(message)).toBeNull();
+
+            expect((await widget.onSave()).isValid).toEqual(false);
+            await screen.findByText(message);
+
+            await clickBranch("develop");
+            await waitFor(() => expect(screen.queryByText(message)).toBeNull());
+            expect((await widget.onSave()).isValid).toEqual(true);
+        });
+
+        test("Configuration - All validation errors are shown together", async () => {
+            const widget = await openConfiguration("none");
+            widget.setState({buildCount: 51});
+
+            await widget.onSave();
+
+            const card = (await screen.findByText(/At least one branch must be selected/));
+            expect(card.textContent).toContain("between 1 and 50");
+        });
+
+        test("Configuration - Reloading does not duplicate the build definitions", async () => {
+            const widget = await openConfiguration("all");
+
+            await widget.reload(getWidgetSettings(filledWidgetConfiguration));
+            await delay(20);
+
+            expect((widget as any).buildDefinitionItems.length).toEqual(1);
+        });
+    });
+})

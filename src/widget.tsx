@@ -24,7 +24,7 @@ import {
     getSelectionString,
     getTagsToFetch,
     restoreSelection,
-    stringsToItems
+    tagsToItems
 } from "./Utils";
 import {
     IProps,
@@ -44,6 +44,9 @@ export class Widget extends React.Component<IProps, WidgetState> implements ICon
 
     private tagDropdownMultiSelection = new DropdownMultiSelection();
     private tagItems : IListBoxItem[] = [];
+
+    // Incremented by every (re)load, so that a slow older load cannot overwrite a newer one
+    private latestRequest = 0;
 
 
 
@@ -94,10 +97,10 @@ export class Widget extends React.Component<IProps, WidgetState> implements ICon
             }
             else {
                 const settings = JSON.parse(settingsData) as WidgetConfigurationSettings
-                await this.initializeState(WidgetState.fromWidgetConfigurationSettings(settings,
-                    widgetSettings.customSettings.version));
-                if (!isReload) {
-                    await this.fillTagsDropDown();
+                const widgetState = WidgetState.fromWidgetConfigurationSettings(settings,
+                    widgetSettings.customSettings.version);
+                if (await this.initializeState(widgetState)) {
+                    await this.fillTagsDropDown(widgetState.selectedTag);
                 }
             }
             return WidgetStatusHelper.Success();
@@ -118,9 +121,11 @@ export class Widget extends React.Component<IProps, WidgetState> implements ICon
     /**
      * Takes the state object and re-hydrate the component
      * @param widgetState The custom state object of the component
+     * @returns false if a more recent call made this one obsolete
      * @private
      */
-    private async initializeState(widgetState: WidgetState) {
+    private async initializeState(widgetState: WidgetState): Promise<boolean> {
+        const request = ++this.latestRequest;
         //Need to get empty object and copy because the widgetState could actually be of type ReadOnly<WidgetState>
         const settings = WidgetState.getEmptyObject();
         settings.copy(widgetState);
@@ -133,14 +138,20 @@ export class Widget extends React.Component<IProps, WidgetState> implements ICon
 
         let buildPages = await this.fetchBuilds(buildClient, settings, branches, tagsToFetch);
 
-        buildPages = buildPages.filter((value, index, self) => self.indexOf(value) === index)
+        // The same build is returned once per matching tag when matching any tag
+        buildPages = Array.from(new Map(buildPages.map(build => [build.id, build] as const)).values())
             .sort((a, b) => b.id - a.id);
 
         const buildsToFetchTimelinesFor = buildPages.slice(0, settings.buildCount);
         console.info(`Found ${buildPages.length} builds matching criteria`);
 
-        this.builds = await this.fetchTimelinesForBuilds(buildClient, buildsToFetchTimelinesFor);
+        const builds = await this.fetchTimelinesForBuilds(buildClient, buildsToFetchTimelinesFor);
+        if (request !== this.latestRequest) {
+            return false;
+        }
+        this.builds = builds;
         this.setState(settings);
+        return true;
     }
 
     private async fetchBuilds(buildClient: BuildRestClient, settings: WidgetState, branches: (string | undefined)[], tagsToFetch: (string | undefined)[]): Promise<Build[]> {
@@ -196,24 +207,22 @@ export class Widget extends React.Component<IProps, WidgetState> implements ICon
 
     /**
      * Fills up all known tags applied to builds in the current Azure DevOps project
+     * @param selectedTag The tags to select
      * @private
      */
-    private async fillTagsDropDown() {
+    private async fillTagsDropDown(selectedTag: string | undefined) {
+        const request = this.latestRequest;
         const buildClient = getClient<BuildRestClient>(BuildRestClient);
         const tags = await buildClient.getTags(this.projectId);
+        if (request !== this.latestRequest) {
+            return;
+        }
 
         console.info(`Starting to populate the tag dropdown. ${tags.length} tags to add`);
-        this.tagItems = stringsToItems(tags);
+        this.tagItems = tagsToItems(tags, selectedTag);
 
-        if (!restoreSelection(this.tagDropdownMultiSelection, this.tagItems, this.state.selectedTag)) {
-            this.setState({
-                selectedTag: "all"
-            });
-        } else {
-            this.setState({
-                selectedTag: this.state.selectedTag
-            })
-        }
+        restoreSelection(this.tagDropdownMultiSelection, this.tagItems, selectedTag);
+        this.setState({ selectedTag });
     }
 
     //#endregion

@@ -35,7 +35,19 @@ export function stringsToItems(strings: string[], textTransformer?: (s: string) 
 }
 
 /**
+ * Creates the items of a tag dropdown. Selected tags that no longer exist are included, so that the
+ * dropdown shows the filter that is really applied and lets the user remove them.
+ * @param tags The existing tags
+ * @param selectedTag Comma-separated selection string (e.g., "all", "tag1,tag2")
+ */
+export function tagsToItems(tags: string[], selectedTag: string | undefined): IListBoxItem[] {
+    const selectedTags = getTagsToFetch(selectedTag).map(tag => tag?.trim()).filter((tag): tag is string => !!tag);
+    return stringsToItems(Array.from(new Set([...tags, ...selectedTags])));
+}
+
+/**
  * Restores selection in a DropdownMultiSelection from a comma-separated string of IDs.
+ * Any previous selection is replaced.
  * @param selection The multi-selection object
  * @param items The list of items in the dropdown
  * @param selectionString The comma-separated string of IDs
@@ -43,7 +55,9 @@ export function stringsToItems(strings: string[], textTransformer?: (s: string) 
  * @returns true if any items were found and selected (or if "all" was handled)
  */
 export function restoreSelection(selection: DropdownMultiSelection, items: IListBoxItem[], selectionString: string | undefined, options?: { makeAllUnselectable?: boolean, idTransformer?: (id: string) => string }): boolean {
-    if (!selectionString || selectionString === "" || selectionString === "none") {
+    selection.clear();
+    selection.clearUnselectable();
+    if (!selectionString || selectionString === "none") {
         return false;
     }
     if (selectionString === "all") {

@@ -69,15 +69,15 @@ interface MockBuild {
     result: BuildResult
 }
 
-export function createBuild(result: BuildResult) {
+export function createBuild(result: BuildResult, id: number = -1) {
     return {
         _links: {
             web: {
                 href: "https://buildUrl.com"
             }
         },
-        buildNumber: -1,
-        id: -1,
+        buildNumber: id,
+        id: id,
         result: result
     };
 }
@@ -178,13 +178,7 @@ export class BuildRestClient {
                             changeId?: number, planId?: string) : Promise<any> {
         if(project === "buildClient")
         {
-            if(buildId === -1)
-            {
-                return new Promise((resolve) => resolve(mockGetTimeline() as any));
-            }
-            else {
-                throw new Error(`The build does not exists: ${buildId}`);
-            }
+            return new Promise((resolve) => resolve(mockGetTimeline() as any));
         }
         else {
             throw new Error(`The project collection does not exists: ${project}`);
@@ -203,7 +197,7 @@ export class BuildRestClient {
         {
             if(definitions && definitions.length > 0)
             {
-                return new Promise((resolve) => resolve(mockGetBuilds() as any));
+                return new Promise((resolve) => resolve(mockGetBuilds({ branchName, tagFilters, top }) as any));
             }
             else {
                 return  new Promise((resolve) => []);

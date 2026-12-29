@@ -54,19 +54,12 @@ module.exports = {
                 use: ["style-loader", "css-loader"],
             },
             {
-                test: /\.woff$/,
-                use: [{
-                    loader: 'base64-inline-loader'
-                }]
-            },
-            {
                 test: /\.html$/,
                 loader: "file-loader"
             },
             {
                 test: /\.woff2?$/i,
                 type: 'asset/resource',
-                dependency: { not: ['url'] },
             }
         ]
     },
