@@ -25,7 +25,6 @@ module.exports = {
     entry: {
         widget: "./src/widget.tsx",
         configuration: "./src/configuration.tsx",
-        "build-details": "./src/build-details.tsx",
     },
     output: {
         filename: "[name].js"
@@ -66,7 +65,8 @@ module.exports = {
     plugins: [
         new CopyWebpackPlugin({
             patterns: [
-                { from: "**/*.html", context: "src" },
+                // build-details is an unfinished dialog that nothing opens yet
+                { from: "**/*.html", context: "src", globOptions: { ignore: ["**/build-details.html"] } },
                 { from: "**/*.css", context: "src" },
                 { from: "**/*.scss", context: "src" }
             ]
