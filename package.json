@@ -17,10 +17,11 @@
     "compile": "npm run clean  && webpack --mode production",
     "compile:dev": "npm run clean  && webpack --mode development",
     "build": "npm run compile && npm run package-extension",
-    "build:dev": "npm run compile:dev && npm run package-extension",
+    "build:dev": "npm run compile:dev && npm run package-extension:dev",
     "debug-server": "npm run compile:dev && webpack serve --config webpack.config.js --mode development",
     "production-server": "npm run compile && webpack serve --config webpack.config.js --mode production",
     "package-extension": "tfx extension create --manifest-globs vss-extension-public.json",
+    "package-extension:dev": "tfx extension create --manifest-globs vss-extension-devel.json",
     "publish-extension": "tfx extension publish --manifest-globs vss-extension-public.json",
     "test": "jest"
   },

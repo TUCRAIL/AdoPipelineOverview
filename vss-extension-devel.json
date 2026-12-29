@@ -14,7 +14,7 @@
     }
   ],
   "icons": {
-    "default": "img/your-icon.png"
+    "default": "img/icon-resized.png"
   },
   "contributions": [
     {
@@ -27,8 +27,8 @@
       "properties": {
         "name": "Branch table widget",
         "description": "Widget containing the various builds for the branch",
-        "catalogIconUrl": "img/your-logo.png",
-        "previewImageUrl": "img/your-logo.png",
+        "catalogIconUrl": "img/icon.png",
+        "previewImageUrl": "img/icon.png",
         "isNameConfigurable": false,
         "uri": "dist/widget.html",
         "supportedSizes": [
